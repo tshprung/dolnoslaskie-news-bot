@@ -22,6 +22,7 @@ def _publisher_article_body(page_html: str, host: str) -> str:
         'radiowroclaw.pl': '.ArticleTitle, .articleTeaser, .articleContent',
         'jelonka.com': '.news-detail__lead, #news-article-body',
         'swidnica24.pl': '.td-post-content',
+        'zmiedzi.pl': '.single-v2-content',
     }
     selector = selectors.get(host)
     if not selector:

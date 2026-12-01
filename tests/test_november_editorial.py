@@ -121,6 +121,8 @@ def test_failed_novelty_audit_does_not_consume_queue_or_send(response, monkeypat
 
 
 @pytest.mark.parametrize('host,html,keep', [
+    ('zmiedzi.pl', '<article><div class="single-v2-content"><p>Rudna will host a mining celebration.</p></div>'
+     '<aside>Recommended other disaster</aside></article>', 'mining celebration'),
     ('radiowroclaw.pl', '<main><div class="articleTeaser">AOW repairs have finished.</div>'
      '<div class="articleContent"><p>The lane opens at 20:00 after the surface hardens.</p>'
      '<div class="jqplayer">Install Flash to listen</div></div>'

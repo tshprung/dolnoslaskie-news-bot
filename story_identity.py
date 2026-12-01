@@ -10,6 +10,7 @@ def story_identity(url):
         'portalsamorzadowy.pl': r',([0-9]+)\.html$',
         'radiowroclaw.pl': r'/articles/view/([0-9]+)(?:/|$)',
         'jelonka.com': r'-([0-9]+)/?$',
+        'zmiedzi.pl': r'-([0-9]+)/?$',
     }
     pattern = patterns.get(host)
     if pattern and (match := re.search(pattern, parsed.path)):
