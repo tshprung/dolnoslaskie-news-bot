@@ -182,12 +182,20 @@ def test_eight_story_edition_keeps_three_full_leads_and_five_linked_briefs(conn)
     assert "2 stories" in quiet_message
 
 
-def test_incomplete_brief_uses_the_original_summary(conn):
-    row = queue(conn)[0]
+@pytest.mark.parametrize("copy,accepted", [
+    ("Water pressure is low.", True),
+    ("Two streets are affected.", True),
+    ("Residents have no water.", False),
+    ("pressure is low.", False),
+    ("Two streets", False),
+])
+def test_short_briefs_use_complete_sentences_from_the_summary(conn, copy, accepted):
+    row = list(queue(conn)[0])
+    row[2] = "Water pressure is low. Two streets are affected."
     client = MagicMock()
     client.chat.completions.create.return_value = SimpleNamespace(
-        choices=[SimpleNamespace(message=SimpleNamespace(content="A local proposal would"))])
-    assert digest._generate_headline(client, row, brief=True) == row[2]
+        choices=[SimpleNamespace(message=SimpleNamespace(content=copy))])
+    assert digest._generate_headline(client, row, brief=True) == (copy if accepted else row[2])
 
 
 def test_invalid_editor_json_uses_fallback_but_empty_array_does_not(conn):

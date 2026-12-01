@@ -431,10 +431,10 @@ def _generate_headline(client, row, *, brief=False):
     """Write the lead headline or stand-alone brief from this story alone."""
     _, title, summary, _, _, _, _ = row
     instruction = (
-        "Write one complete English news sentence, normally 15 to 26 words. Include the place, "
-        "what changed and the most important consequence, deadline or qualifier. Keep disputed claims "
-        "attributed and distinguish a vote to begin a process from a decision to complete it. "
-        "The reader will see only this sentence. Return only the sentence."
+        "Copy the most informative self-contained sentence VERBATIM from ENGLISH SUMMARY. "
+        "It must identify the event, place and what changed. Include adjacent sentences verbatim "
+        "if needed for attribution, a deadline, an exception or provisional status. "
+        "Return the entire summary if shortening would distort it. Return only the exact excerpt."
         if brief else
         "Write one concise factual English headline, normally under 90 characters. Return only the headline."
     )
@@ -460,7 +460,15 @@ def _generate_headline(client, row, *, brief=False):
         )
         copy = " ".join((response.choices[0].message.content or "").split())
         if brief:
-            return copy if copy.endswith((".", "!", "?")) and len(copy) <= 300 else summary
+            # Accept only complete, unaltered sentences. A paraphrase could turn a
+            # partial outage into a total one or a proposed closure into a decision.
+            original = " ".join(summary.split())
+            start = original.find(copy)
+            if (start >= 0 and copy and copy[-1] in ".!?" and
+                    (start == 0 or original[:start].endswith((". ", "! ", "? "))) and
+                    (start + len(copy) == len(original) or original[start + len(copy)] == " ")):
+                return copy
+            return summary
         headline = _clean_headline(copy)
         if headline and headline != "Lower Silesia regional development":
             return headline
