@@ -66,8 +66,10 @@ The normal delivery mode is a **daily digest**, controlled by:
 ```env
 NEWS_DIGEST_ENABLED=1
 NEWS_DIGEST_HOUR=19
-NEWS_DIGEST_MAX_ITEMS=10
+NEWS_DIGEST_MAX_ITEMS=8
 ```
+
+The default brief has room for eight distinct developments. The first three get a headline and summary. Additional items appear as linked sentences under “In brief”. Quiet days can be shorter.
 
 The digest is sent on the first delivery run at or after the configured hour. The independent delivery schedule above also retries a failed send every 30 minutes. Separate locks allow delivery while collection is still running. Both commands load `.env` and use a watchdog.
 

@@ -22,6 +22,7 @@ FEEDS = [
     "https://www.legnica.net/feed/",
     "https://swidnica24.pl/feed/",
     "https://jelonka.com/rss/",
+    "https://zmiedzi.pl/feed/",
     "https://www.radiowroclaw.pl/articles/rss",
     "https://tuwroclaw.com/rss",
     # Gazeta Wrocławska (RSS exists; pre-skip obvious listicles to reduce cost)

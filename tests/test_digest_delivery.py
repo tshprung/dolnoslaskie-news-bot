@@ -165,6 +165,39 @@ def test_html_expansion_still_fits_telegram_limit(conn):
     assert pairs
 
 
+def test_eight_story_edition_keeps_three_full_leads_and_five_linked_briefs(conn):
+    rows = queue(conn, 8)
+    pairs = [(row, f"Town {index} approves funding for schools & libraries.")
+             for index, row in enumerate(rows)]
+    message, fitted = digest._fit_message(pairs)
+    assert fitted == pairs
+    assert message.count("<a href=") == 8
+    assert message.count(" &amp; libraries.") == 8
+    assert message.count("In brief") == 1
+    for index, row in enumerate(rows):
+        assert row[3] in message
+        assert (row[2] in message) == (index < 3)
+    quiet_message, _ = digest._fit_message(pairs[:2])
+    assert "In brief" not in quiet_message
+    assert "2 stories" in quiet_message
+
+
+@pytest.mark.parametrize("copy,accepted", [
+    ("Water pressure is low.", True),
+    ("Two streets are affected.", True),
+    ("Residents have no water.", False),
+    ("pressure is low.", False),
+    ("Two streets", False),
+])
+def test_short_briefs_use_complete_sentences_from_the_summary(conn, copy, accepted):
+    row = list(queue(conn)[0])
+    row[2] = "Water pressure is low. Two streets are affected."
+    client = MagicMock()
+    client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content=copy))])
+    assert digest._generate_headline(client, row, brief=True) == (copy if accepted else row[2])
+
+
 def test_invalid_editor_json_uses_fallback_but_empty_array_does_not(conn):
     rows = queue(conn)
     client = MagicMock()

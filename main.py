@@ -53,9 +53,9 @@ def _digest_config():
     except ValueError:
         hour = 19
     try:
-        max_items = max(1, min(15, int(os.environ.get("NEWS_DIGEST_MAX_ITEMS", "10"))))
+        max_items = max(1, min(15, int(os.environ.get("NEWS_DIGEST_MAX_ITEMS", "8"))))
     except ValueError:
-        max_items = 10
+        max_items = 8
     return enabled, max(0, min(23, hour)), max_items
 
 
