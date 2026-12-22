@@ -67,9 +67,13 @@ The normal delivery mode is a **daily digest**, controlled by:
 NEWS_DIGEST_ENABLED=1
 NEWS_DIGEST_HOUR=19
 NEWS_DIGEST_MAX_ITEMS=8
+NEWS_TEXT_MODEL=gpt-6-luna
+NEWS_EDITOR_MODEL=gpt-6.2-sol
 ```
 
 The default brief has room for eight distinct developments. The first three get a headline and summary. Additional items appear as linked sentences under “In brief”. Quiet days can be shorter.
+
+The editor model ranks stories and checks for repeated events. Set `NEWS_NOVELTY_MODEL` to override the second step independently. The text model handles classification, summaries, verification and headlines. Luna uses reasoning effort `none`. Sol uses `low` and reserves extra completion tokens for reasoning. Failed ranking or novelty requests leave eligible stories pending for the next scheduled attempt.
 
 The digest is sent on the first delivery run at or after the configured hour. The independent delivery schedule above also retries a failed send every 30 minutes. Separate locks allow delivery while collection is still running. Both commands load `.env` and use a watchdog.
 
@@ -96,7 +100,7 @@ The workflow runs Python tests and shell syntax checks for pull requests and pus
 
 Back up SQLite before upgrading, for example with `sqlite3 /opt/dolnoslaskie_news/seen.db ".backup '/opt/dolnoslaskie_news/seen-before-reliability.db'"`. The first run performs an additive migration. Pending stories are preserved. Historical rows already marked digested are migrated as published because older versions did not record which stories were actually sent; their true publication status cannot be reconstructed automatically.
 
-New queue states are `pending`, `published`, `excluded`, and `expired`. Only published rows receive `digested_at` and appear in recent coverage history. Articles considered but declined by the editor are excluded. Selected articles removed for Telegram length, and articles outside the 60-item scan, remain pending. Pending stories expire 48 hours after publication. An empty queue or a legitimate empty editor selection does not close delivery for the day, allowing later useful stories to be sent.
+New queue states are `pending`, `published`, `excluded`, and `expired`. Only published rows receive `digested_at` and appear in recent coverage history. On delivery the bot records `published_position`, `published_headline` for leads and `published_text` for the displayed summary or excerpt. Older editions use the stored summary. Articles considered but declined by the editor are excluded. Selected articles removed for Telegram length, and articles outside the 120-item scan, remain pending. Pending stories expire 48 hours after publication. An empty queue or a legitimate empty editor selection does not close delivery for the day, allowing later useful stories to be sent.
 
 Exact ID/URL deduplication remains in collection. Related reports are now compared by the final editor, with the newest reports first and prior published facts included as context. This preserves material updates but may increase summarization calls compared with the old aggressive lexical filter; watch token usage after rollout.
 
@@ -143,7 +147,7 @@ The November 3–6 review found 357 candidates and 220 queued stories, with repe
 
 Explicit region-wide fog-warning date/time periods are compared deterministically: a different period is a new update, while the same period appears only once across history and the selected brief. Ambiguous warning periods remain subject to the editorial audit.
 
-The November 14 recurrence of PortalSamorządowy article 682515 exposed a gap: the original article had aged out of the seven-day history. The bot now checks publisher identities against all retained published rows before incident verification, independently of the model's recent history (up to 120 stories over 21 days). A meaningful update should come from a distinct report. Keep published rows when maintaining the database; they are the record used for exact deduplication. Editorial ranking favors a varied brief, weaker recurring traffic and publicity items can be omitted, and a shorter edition is fine.
+The bot checks publisher identities against all retained published rows before incident verification. Ranking sees the latest 40 stories and the final duplicate check covers up to 315 stories over 21 days. A meaningful update should come from a distinct report. Keep published rows when maintaining the database.
 
 The editorial audience covers the whole województwo. Rank tangible benefits, eligibility, deadlines, consultations and service changes above generic city publicity and recaps, without geographic quotas. Summary/headline instructions preserve intent versus approval, readiness versus deployment, expansions versus new facilities, and project/component costs. Summaries now receive up to 6,000 characters by default (8,000 for qualifying long bodies) to retain later qualifications, increasing token use. Overlong summaries and summaries that omit the preliminary status of an intent resolution receive one repair attempt and must still pass language, length and intent-status checks.
 

@@ -23,12 +23,17 @@ def _publisher_article_body(page_html: str, host: str) -> str:
         'jelonka.com': '.news-detail__lead, #news-article-body',
         'swidnica24.pl': '.td-post-content',
         'zmiedzi.pl': '.single-v2-content',
+        'walbrzyszek.com': '.news-detail__lead, #news-article-body',
+        'bolec.info': '.bi-article .informacje > p',
+        'zinfo.pl': '.art__c > .art__lead, .art__c > .prose',
     }
     selector = selectors.get(host)
     if not selector:
         return ''
     chunks = []
     for root in soup.select(selector):
+        if host == 'bolec.info' and root.get_text(strip=True).startswith('Sonda Bolec.Info'):
+            continue
         for tag in root.select(
             'script, style, nav, aside, form, iframe, .jqplayer, .jp-no-solution, '
             '.comments, .comment, [id*="comment"], [class*="comment"], '
@@ -278,6 +283,9 @@ def fetch_article_body(
             log.info('Fetched %s chars (publisher body) from %s', len(text), url)
             return text, None
 
+        if host in {'bolec.info', 'zinfo.pl', 'walbrzyszek.com'}:
+            # The generic <article> container also contains forums and other reports.
+            return "", "insufficient text in publisher article body"
         text = _article_body_from_jsonld(page_html)
         if len(text) >= 200:
             if any(s in text.lower() for s in paywall_signals) and len(text) < 500:

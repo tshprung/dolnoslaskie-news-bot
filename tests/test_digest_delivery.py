@@ -37,7 +37,7 @@ def states(conn):
 
 
 def test_sent_history_contains_only_published_rows_and_unscanned_rows_stay_pending(conn, monkeypatch):
-    rows = queue(conn, 61)
+    rows = queue(conn, digest.DIGEST_SCAN_LIMIT + 1)
     monkeypatch.setattr(digest, "_select_and_rank", lambda *_a, **_k: [(rows[0], "Chosen story")])
     post = MagicMock()
     monkeypatch.setattr(digest, "send_to_telegram", post)
@@ -45,8 +45,8 @@ def test_sent_history_contains_only_published_rows_and_unscanned_rows_stay_pendi
     assert post.call_count == 1
     result = states(conn)
     assert result[rows[0][0]] == "published"
-    assert result['0'] == "pending"  # outside the 60-row scan
-    assert list(result.values()).count("excluded") == 59
+    assert result['0'] == "pending"
+    assert list(result.values()).count("excluded") == digest.DIGEST_SCAN_LIMIT - 1
     assert [row[0] for row in digest._recent_digest_history(conn)] == [rows[0][0]]
     assert conn.execute("SELECT count(*) FROM digest_articles WHERE digested_at IS NOT NULL").fetchone()[0] == 1
     send(conn)
@@ -61,6 +61,28 @@ def test_selected_story_removed_for_length_remains_pending(conn, monkeypatch):
     monkeypatch.setattr(digest, "send_to_telegram", MagicMock())
     send(conn)
     assert states(conn) == {rows[0][0]: "published", rows[1][0]: "pending"}
+
+
+def test_history_uses_exact_published_copy_and_retains_source_summary(conn, monkeypatch):
+    rows = queue(conn, 4)
+    pairs = [(row, f"Story {index}.") for index, row in enumerate(rows)]
+    monkeypatch.setattr(digest, "_select_and_rank", lambda *_a, **_k: pairs)
+    post = MagicMock()
+    monkeypatch.setattr(digest, "send_to_telegram", post)
+    send(conn)
+    history = digest._recent_digest_history(conn)
+    assert history[0][2] == rows[0][2]
+    assert history[3][2] == "Story 3."
+    assert rows[3][2] not in post.call_args.args[1]
+    assert conn.execute(
+        "SELECT published_headline, published_text, summary_en FROM digest_articles "
+        "ORDER BY published_position"
+    ).fetchall() == [
+        ("Story 0.", rows[0][2], rows[0][2]),
+        ("Story 1.", rows[1][2], rows[1][2]),
+        ("Story 2.", rows[2][2], rows[2][2]),
+        (None, "Story 3.", rows[3][2]),
+    ]
 
 
 def test_delivery_failure_keeps_queue_and_does_not_seal_day(conn, monkeypatch):
@@ -198,9 +220,15 @@ def test_short_briefs_use_complete_sentences_from_the_summary(conn, copy, accept
     assert digest._generate_headline(client, row, brief=True) == (copy if accepted else row[2])
 
 
-def test_invalid_editor_json_uses_fallback_but_empty_array_does_not(conn):
-    rows = queue(conn)
+def test_invalid_editor_json_retries_without_publishing_unranked_stories(conn, monkeypatch):
+    queue(conn)
+    post = MagicMock()
+    monkeypatch.setattr(digest, "send_to_telegram", post)
     client = MagicMock()
     client.chat.completions.create.return_value = SimpleNamespace(
         choices=[SimpleNamespace(message=SimpleNamespace(content='not JSON'))])
-    assert digest._select_rows(client, rows, 10) == rows
+    with pytest.raises(ValueError):
+        send(conn, client=client)
+    post.assert_not_called()
+    assert states(conn) == {"0": "pending"}
+    assert conn.execute("SELECT COUNT(*) FROM bot_kv").fetchone()[0] == 0

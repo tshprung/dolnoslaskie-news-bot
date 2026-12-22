@@ -9,15 +9,26 @@ from zoneinfo import ZoneInfo
 from article_fetch import fetch_article_body
 from config import fold_pl,MAX_SUMMARY_WORDS_HARD
 from llm_util import complete
+from figures import unsupported_figures
 
 log=logging.getLogger(__name__)
+
+UTILITY = re.compile(r'water|wod|sewage|kanaliz|power|prad|heating|hot water|ciepl|ogrzewan')
+
+
+def is_vote_preview(row):
+    """Recheck advance coverage of a vote before reporting it in the evening."""
+    text = fold_pl(f'{row[1]} {row[2]}')
+    return bool(re.search(
+        r'radni (?:zdecyduja|zaglosuja)|(?:council|councillors|councilors) '
+        r'(?:will|is (?:due|set|scheduled) to|are set to) (?:vote|decide)', text))
 
 
 def is_live_incident(row):
     text=fold_pl(f'{row[1]} {row[2]}')
     event=re.search(r'awari|wypad|koliz|karambol|kraks|zderz|pekl|pekn|collis|collid|accident|outage|pipe burst|sewage failure|truck.*block',text)
     service=re.search(r'traffic|road|motorway|lane|tram|bus|water|power|wod|kanaliz|prad|ruch|jezdni|autostrad|pas\b',text)
-    return bool(event and service)
+    return bool(event and (service or UTILITY.search(text)))
 
 
 def latest_reporting(body):
@@ -38,7 +49,7 @@ def incident_too_old(row,now):
     except (ValueError,TypeError,OverflowError):
         return True
     text=fold_pl(f'{row[1]} {row[2]}')
-    hours=12 if re.search(r'water|wod|sewage|kanaliz|power|prad',text) else 6
+    hours=12 if UTILITY.search(text) else 6
     age=(now-published).total_seconds()
     return age>hours*3600 or age < -300
 
@@ -48,10 +59,11 @@ def refresh_incidents(conn,client,session,timeout,rows,dry_run=False):
     now=datetime.now(ZoneInfo('Europe/Warsaw'))
     deadline=time.monotonic()+90
     for row in rows:
-        if not is_live_incident(row):
+        vote = is_vote_preview(row)
+        if not vote and not is_live_incident(row):
             usable.append(row)
             continue
-        if incident_too_old(row,now):
+        if not vote and incident_too_old(row,now):
             if not dry_run:
                 with conn:
                     conn.execute("UPDATE digest_articles SET status='expired',status_reason='short-lived alert outside freshness window' WHERE id=? AND status='pending'",(row[0],))
@@ -66,7 +78,7 @@ def refresh_incidents(conn,client,session,timeout,rows,dry_run=False):
             continue
         try:
             verifier=client.with_options(timeout=20,max_retries=0)
-            response=complete(verifier,'incident_verification',model='gpt-4o-mini',max_tokens=300,
+            response=complete(verifier,'incident_verification',max_completion_tokens=300,
                 response_format={'type':'json_object'},
                 messages=[{'role':'system','content':
                     'Verify whether a local incident is STILL relevant at delivery time. '
@@ -77,14 +89,20 @@ def refresh_incidents(conn,client,session,timeout,rows,dry_run=False):
                     'Never repeat a forecast as current advice once its stated time window has elapsed. '
                     'Resolve relative dates against publication time, not delivery time. '
                     'Updates override earlier paragraphs. Resolved routine traffic incidents are not useful evening news. '
+                    'For COUNCIL VOTE reports instead, active means an explicit vote result or a confirmed '
+                    'future vote after delivery. Report the actual result if known. A preview of a vote '
+                    'already due, including today with no time, is unknown until an outcome is reported. '
                     'Do not invent reopening, closure, advice or facts. If status is unclear use unknown. '
                     'Keep Polish place names; distinguish road restoration from repair completion.'},
-                    {'role':'user','content':f'DELIVERY: {now.isoformat()}\nSOURCE PUBLISHED: {row[5]}\n'
+                    {'role':'user','content':f'TYPE: {"COUNCIL VOTE" if vote else "INCIDENT"}\n'
+                     f'DELIVERY: {now.isoformat()}\nSOURCE PUBLISHED: {row[5]}\n'
                      f'TITLE: {row[1]}\nFRESHLY FETCHED SOURCE:\n{latest_reporting(body)}'}])
             data=json.loads(response.choices[0].message.content or '')
             status=data.get('status')
             summary=data.get('summary','')
-            if status=='active' and isinstance(summary,str) and 5<=len(summary.split())<=MAX_SUMMARY_WORDS_HARD:
+            if (status=='active' and isinstance(summary,str)
+                    and 5<=len(summary.split())<=MAX_SUMMARY_WORDS_HARD
+                    and not unsupported_figures(body,summary)):
                 updated=list(row)
                 updated[2]=summary.strip()
                 usable.append(tuple(updated))

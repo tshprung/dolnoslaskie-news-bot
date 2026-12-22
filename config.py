@@ -23,6 +23,9 @@ FEEDS = [
     "https://swidnica24.pl/feed/",
     "https://jelonka.com/rss/",
     "https://zmiedzi.pl/feed/",
+    "https://walbrzyszek.com/rss/",
+    "https://www.bolec.info/bolecinfo_rss.xml",
+    "https://zinfo.pl/feed/",
     "https://www.radiowroclaw.pl/articles/rss",
     "https://tuwroclaw.com/rss",
     # Gazeta Wrocławska (RSS exists; pre-skip obvious listicles to reduce cost)
@@ -400,6 +403,9 @@ SYSTEM_PROMPT = (
     "on standby are not deployed. An expanded facility is not a newly created facility. "
     "Track installation in an existing project is progress, not the start of construction. "
     "Attach costs and capacity figures to the correct whole project or component. "
+    "Keep every monetary amount in its original currency. Never convert or estimate a price. "
+    "For percentages include the basis of calculation or omit the percentage. "
+    "Preserve travel alternatives, exceptions, and the difference between partial and total outages. "
     "Do not turn an anniversary recap into a newly unveiled policy. "
     "Identify the specific train/service affected rather than implying all rail services end. "
     "Preserve units and time periods; do not invent a per-day rate. "
