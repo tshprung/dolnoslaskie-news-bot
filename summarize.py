@@ -14,6 +14,7 @@ from openai import OpenAI
 
 from article_fetch import fetch_article_body
 from llm_util import complete
+from figures import unsupported_figures
 from config import (
     CLASSIFY_PROMPT,
     MAX_SUMMARY_WORDS,
@@ -116,8 +117,7 @@ def _looks_like_polish_prose(s: str) -> bool:
 def _rewrite_summary_to_english(client: OpenAI, polish_line: str) -> str:
     """One-shot repair when Stage 2 returns Polish prose."""
     response = complete(client, "rewrite",
-        model="gpt-4o",
-        max_tokens=220,
+        max_completion_tokens=220,
         messages=[
             {
                 "role": "system",
@@ -231,8 +231,7 @@ def _mentions_major_israeli_city(text: str) -> bool:
 def classify(client: OpenAI, text: str):
     _TEL.classify_calls += 1
     response = complete(client, "classify",
-        model="gpt-4o-mini",
-        max_tokens=5,
+        max_completion_tokens=16,
         messages=[
             {"role": "system", "content": CLASSIFY_PROMPT},
             {"role": "user", "content": f"Article: {text[:500]}"},
@@ -323,8 +322,7 @@ def summarize_in_english(
         _TEL.stage2_calls += 1
         _TEL.stage2_input_chars += len(user_blob)
         return complete(client, "summarize",
-            model="gpt-4o",
-            max_tokens=400,
+            max_completion_tokens=400,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_blob},
@@ -453,7 +451,7 @@ def summarize_in_english(
 
     word_count = len(result.split())
     status_missing = _intent_status_missing(text, result)
-    if word_count > MAX_SUMMARY_WORDS_HARD or status_missing:
+    if word_count > MAX_SUMMARY_WORDS_HARD or status_missing or unsupported_figures(text, result):
         log.info('Summary repair: words=%s intent_status_missing=%s', word_count, status_missing)
         _TEL.stage2_retries += 1
         response = call_stage2(
@@ -461,6 +459,8 @@ def summarize_in_english(
             f'Draft summary: {result}\n\n'
             f'Shorten the draft to at most {MAX_SUMMARY_WORDS} words in factual English. '
             'Preserve proposal/approval status, practical dates, locations and units. '
+            'Check every price and percentage against the source. Keep its currency and magnitude. '
+            'Remove any figure you cannot substantiate. '
             'If the source says uchwały intencyjne, explicitly say this starts a PROCEDURE '
             'for a PROPOSED change; describe implementation dates as planned, not final approval. '
             'Use only facts supported by the source. Return only the summary, no labels.'
@@ -477,6 +477,8 @@ def summarize_in_english(
             return None, f"summary too long after shortening ({word_count} words, max {MAX_SUMMARY_WORDS})"
         if _intent_status_missing(text, result):
             return None, 'intent resolution status not preserved after repair'
+        if unsupported_figures(text, result):
+            return None, 'unsupported amount or percentage after repair'
 
     return result, None
 

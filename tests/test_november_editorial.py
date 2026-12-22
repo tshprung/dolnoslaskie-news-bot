@@ -11,12 +11,20 @@ import requests
 import digest
 from article_fetch import _publisher_article_body, fetch_article_body
 from story_identity import story_identity
+from figures import unsupported_figures
 from summarize import summarize_in_english
 
 
 def row(aid, title, facts, url=None):
     return (aid, title, facts, url or 'https://example.com/'+aid,
             'Regional outlet', '06.11.2026 12:00', int(datetime.now(timezone.utc).timestamp()))
+
+
+def test_polish_and_english_figures_have_matching_units_and_magnitudes():
+    source = "Budżet 1,475 mld zł, dotacja 300 000 euro i wzrost o 12 proc."
+    assert not unsupported_figures(source, "PLN 1.475 billion, €300,000 and a 12% increase.")
+    assert unsupported_figures(source, "A 21% increase.")
+    assert unsupported_figures(source, "A PLN 300,000 grant.")
 
 
 def client_responses(*values):
@@ -121,6 +129,13 @@ def test_failed_novelty_audit_does_not_consume_queue_or_send(response, monkeypat
 
 
 @pytest.mark.parametrize('host,html,keep', [
+    ('bolec.info', '<article class="bi-article"><div class="informacje"><p>The railway will reopen.</p>'
+     '<p>Sonda Bolec.Info Recommended other disaster</p></div>'
+     '<article>Unrelated politician claim</article></article>', 'railway'),
+    ('zinfo.pl', '<div class="art__c"><div class="prose">Zgorzelec announced a new bus route.</div>'
+     '<footer>Recommended other disaster</footer></div>', 'bus route'),
+    ('walbrzyszek.com', '<div id="news-article-body">A budget decision in Mieroszów.</div>'
+     '<aside>Recommended other disaster</aside>', 'Mieroszów'),
     ('zmiedzi.pl', '<article><div class="single-v2-content"><p>Rudna will host a mining celebration.</p></div>'
      '<aside>Recommended other disaster</aside></article>', 'mining celebration'),
     ('radiowroclaw.pl', '<main><div class="articleTeaser">AOW repairs have finished.</div>'
@@ -170,6 +185,23 @@ def test_long_summary_gets_one_shortening_pass_and_later_source_qualification(mo
     assert result == short and reason is None
     assert client.chat.completions.create.call_count == 3
     assert 'final approval is still required' in client.chat.completions.create.call_args_list[1].kwargs['messages'][1]['content']
+
+
+@pytest.mark.parametrize("repair,accepted", [
+    ("The plant upgrade cost PLN 45.5 million.", True),
+    ("The plant upgrade cost €10.3 million.", False),
+    ("The plant upgrade cost 45.5 billion zł.", False),
+])
+def test_currency_conversion_triggers_one_checked_repair(monkeypatch, repair, accepted):
+    monkeypatch.setattr("summarize.fetch_article_body", lambda *_a: ("Inwestycja za 45,5 mln zł.", None))
+    client = client_responses("GO", "The water plant cost €10.3 million.", repair)
+    article = {"title": "Rozbudowa oczyszczalni", "summary": "", "link": "https://example.com/plant"}
+    result, reason = summarize_in_english(client, MagicMock(), (1, 2), article)
+    assert client.chat.completions.create.call_count == 3
+    if accepted:
+        assert result == repair and reason is None
+    else:
+        assert result is None and "unsupported amount" in reason
 
 
 def test_shortening_remains_bounded_when_model_ignores_limit(monkeypatch):

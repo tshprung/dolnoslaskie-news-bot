@@ -60,6 +60,22 @@ def test_collision_verb_and_polish_title_trigger_live_check():
     assert freshness.is_live_incident(row)
 
 
+def test_heating_has_utility_window_even_without_water_in_title():
+    row = list(incident_row())
+    row[1:3] = ["Awaria przy Pomorskiej", "Heating supply restrictions until Tuesday."]
+    row[6] -= 9 * 3600
+    assert freshness.is_live_incident(row)
+    assert not freshness.incident_too_old(row, datetime.now(timezone.utc))
+
+
+def test_vote_preview_requires_a_fresh_verifiable_report(conn, monkeypatch):
+    row = list(incident_row())
+    row[1:3] = ["Radni zdecydują o tym na sesji", "The council will vote today."]
+    monkeypatch.setattr(freshness, "fetch_article_body", lambda *_a: ("", "blocked"))
+    assert freshness.refresh_incidents(conn, MagicMock(), None, (1, 2), [row]) == []
+    assert conn.execute("SELECT status FROM digest_articles").fetchone()[0] == "pending"
+
+
 @pytest.fixture
 def conn():
     db=sqlite3.connect(':memory:')
