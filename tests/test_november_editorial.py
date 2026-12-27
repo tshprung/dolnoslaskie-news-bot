@@ -27,6 +27,30 @@ def test_polish_and_english_figures_have_matching_units_and_magnitudes():
     assert unsupported_figures(source, "A PLN 300,000 grant.")
 
 
+@pytest.mark.parametrize("source,draft,wrong", [
+    ("około 28 tysięcy złotych", "about PLN 28,000", "PLN 28 million"),
+    ("100 tysięcy zł", "PLN 100,000", "EUR 100,000"),
+    ("4 tysiące złote", "4,000 zł", "PLN 4"),
+    ("Pół miliona złotych", "PLN 500,000", "PLN 1 million"),
+    ("Pięć milionów złotych", "PLN 5 million", "PLN 5,000"),
+    ("Blisko sto tysięcy złotych", "nearly PLN 100,000", "PLN 1,000"),
+    ("sto dwadzieścia pięć tysięcy złotych", "PLN 125,000", "PLN 5,000"),
+    ("dwa i pół miliona złotych", "PLN 2.5 million", "PLN 500,000"),
+    ("z 15 do 25 proc.", "from 15% to 25%", "from 15% to 26%"),
+    ("49 182 433,87 zł", "PLN 49,182,433.87", "PLN 49.2 million"),
+])
+def test_exact_polish_figures(source, draft, wrong):
+    assert not unsupported_figures(source, draft)
+    assert unsupported_figures(source, wrong)
+    assert unsupported_figures("Brak informacji.", draft)
+
+
+def test_unrelated_counts_do_not_support_prices_or_percentages():
+    assert unsupported_figures("28 tysięcy osób", "PLN 28,000")
+    assert unsupported_figures("W 2026 roku wzrost o 15 proc.", "2026%")
+    assert unsupported_figures("5 milionów złotych", "sto tysięcy złotych")
+
+
 def client_responses(*values):
     client = MagicMock()
     client.with_options.return_value = client
@@ -147,6 +171,9 @@ def test_failed_novelty_audit_does_not_consume_queue_or_send(response, monkeypat
      '<section id="news-article-body"><p>This starts the procedure, rather than completing it.</p></section>'
      '<section class="news-related-materials">Recommended other disaster</section>'
      '<article class="news-comment">Unrelated politician claim</article></article>', 'starts the procedure'),
+    ('mojaswidnica.pl', '<div class="zox-post-body left"><p>Świdnica will reopen its community centre.</p>'
+     '<div class="zox-post-ad-wrap">Recommended other disaster</div></div>'
+     '<aside>Recommended other disaster</aside>', 'community centre'),
     ('swidnica24.pl', '<article><div class="td-post-content"><p>Residents may apply for senior assistance.</p>'
      '<div class="related-posts">Recommended other disaster</div></div>'
      '<section class="comments">Unrelated politician claim</section></article>', 'senior assistance'),
@@ -204,14 +231,36 @@ def test_currency_conversion_triggers_one_checked_repair(monkeypatch, repair, ac
         assert result is None and "unsupported amount" in reason
 
 
+@pytest.mark.parametrize("final,expected_error", [
+    ("Bolesławiec proposed increasing waste fees in 2027.", None),
+    ("Bolesławiec proposed a new PLN 650 fee in 2027.", "unsupported amount"),
+    ("Bolesławiec approved new waste fees for 2027.", "status not preserved"),
+    ("SKIP", "unusable text"),
+])
+def test_fresh_rewrite_after_length_failure_rechecks_all_guards(monkeypatch, final, expected_error):
+    body = "Rada przyjęła uchwałę intencyjną dotyczącą zmiany opłat za odpady od 2027 roku."
+    monkeypatch.setattr("summarize.fetch_article_body", lambda *_a: (body, None))
+    client = client_responses("GO", "context " * 70, "verbose " * 65, final)
+    article = {"title": "Bolesławiec", "summary": "", "link": "https://example.com/fees"}
+    result, reason = summarize_in_english(client, MagicMock(), (1, 2), article)
+    assert client.chat.completions.create.call_count == 4
+    prompt = client.chat.completions.create.call_args.kwargs["messages"][1]["content"]
+    assert body in prompt and "verbose" not in prompt
+    if expected_error:
+        assert result is None and expected_error in reason
+    else:
+        assert result == final and reason is None
+
+
 def test_shortening_remains_bounded_when_model_ignores_limit(monkeypatch):
     monkeypatch.setattr('summarize.fetch_article_body', lambda *_a: ('Reported local facts. '*20, None))
     long = ' '.join(['word']*80)
-    client = client_responses('GO', long, long)
+    client = client_responses('GO', long, long, long)
     article = {'title': 'Local service', 'summary': '', 'link': 'https://example.com/service'}
     result, reason = summarize_in_english(client, MagicMock(), (1, 2), article)
     assert result is None and reason.startswith('summary too long after shortening')
-    assert client.chat.completions.create.call_count == 3
+    assert 'max 60' in reason
+    assert client.chat.completions.create.call_count == 4
 
 
 @pytest.mark.parametrize('repair,accepted', [
