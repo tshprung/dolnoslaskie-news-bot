@@ -21,6 +21,7 @@ FEEDS = [
     # Regional feeds validated from the production VM, October 2026.
     "https://www.legnica.net/feed/",
     "https://swidnica24.pl/feed/",
+    "https://mojaswidnica.pl/feed/",
     "https://jelonka.com/rss/",
     "https://zmiedzi.pl/feed/",
     "https://walbrzyszek.com/rss/",

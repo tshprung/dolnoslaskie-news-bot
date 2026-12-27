@@ -449,18 +449,39 @@ def summarize_in_english(
             return None, "language guard: rewrite still not English"
         result = fixed
 
-    word_count = len(result.split())
-    status_missing = _intent_status_missing(text, result)
-    if word_count > MAX_SUMMARY_WORDS_HARD or status_missing or unsupported_figures(text, result):
-        log.info('Summary repair: words=%s intent_status_missing=%s', word_count, status_missing)
+    repairs = 0
+    while True:
+        word_count = len(result.split())
+        status_missing = _intent_status_missing(text, result)
+        figures_missing = unsupported_figures(text, result)
+        if word_count <= MAX_SUMMARY_WORDS_HARD and not status_missing and not figures_missing:
+            return result, None
+        if repairs == 2 or (repairs and word_count <= MAX_SUMMARY_WORDS_HARD):
+            # Only persistent length failures get a second rewrite.
+            if word_count > MAX_SUMMARY_WORDS_HARD:
+                return None, f"summary too long after shortening ({word_count} words, max {MAX_SUMMARY_WORDS_HARD})"
+            if status_missing:
+                return None, 'intent resolution status not preserved after repair'
+            return None, 'unsupported amount or percentage after repair'
+        log.info('Summary repair: words=%s intent_status_missing=%s unsupported_figures=%s pass=%s',
+                 word_count, status_missing, figures_missing, repairs + 1)
+        if repairs:
+            instruction = (
+                'Write a fresh English news brief from the source in ONE sentence of 25–35 words. '
+                'Focus on the main change, where, when and who is affected. Drop secondary detail. '
+            )
+        else:
+            instruction = (
+                f'Draft summary: {result}\n\n'
+                f'Rewrite in factual English. Aim for 35–40 words, at most {MAX_SUMMARY_WORDS}. '
+            )
+        repairs += 1
         _TEL.stage2_retries += 1
         response = call_stage2(
-            date_context + f'Article: {text[:stage2_limit]}\n\n'
-            f'Draft summary: {result}\n\n'
-            f'Shorten the draft to at most {MAX_SUMMARY_WORDS} words in factual English. '
+            date_context + f'Article: {text[:stage2_limit]}\n\n{instruction}'
             'Preserve proposal/approval status, practical dates, locations and units. '
-            'Check every price and percentage against the source. Keep its currency and magnitude. '
-            'Remove any figure you cannot substantiate. '
+            'Use exact amounts and percentages only, without rounding or converting currency. '
+            'Omit any figure you cannot substantiate. '
             'If the source says uchwały intencyjne, explicitly say this starts a PROCEDURE '
             'for a PROPOSED change; describe implementation dates as planned, not final approval. '
             'Use only facts supported by the source. Return only the summary, no labels.'
@@ -472,15 +493,6 @@ def summarize_in_english(
         if (len(result) < 15 or result.upper().startswith(('SKIP', 'INSUF'))
                 or _is_meta_wordcount_echo(result) or _looks_like_polish_prose(result)):
             return None, 'summary shortening returned unusable text'
-        word_count = len(result.split())
-        if word_count > MAX_SUMMARY_WORDS_HARD:
-            return None, f"summary too long after shortening ({word_count} words, max {MAX_SUMMARY_WORDS})"
-        if _intent_status_missing(text, result):
-            return None, 'intent resolution status not preserved after repair'
-        if unsupported_figures(text, result):
-            return None, 'unsupported amount or percentage after repair'
-
-    return result, None
 
 
 def openai_client() -> OpenAI:

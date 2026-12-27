@@ -22,6 +22,7 @@ def _publisher_article_body(page_html: str, host: str) -> str:
         'radiowroclaw.pl': '.ArticleTitle, .articleTeaser, .articleContent',
         'jelonka.com': '.news-detail__lead, #news-article-body',
         'swidnica24.pl': '.td-post-content',
+        'mojaswidnica.pl': '.zox-post-body',
         'zmiedzi.pl': '.single-v2-content',
         'walbrzyszek.com': '.news-detail__lead, #news-article-body',
         'bolec.info': '.bi-article .informacje > p',
@@ -37,7 +38,7 @@ def _publisher_article_body(page_html: str, host: str) -> str:
         for tag in root.select(
             'script, style, nav, aside, form, iframe, .jqplayer, .jp-no-solution, '
             '.comments, .comment, [id*="comment"], [class*="comment"], '
-            '.news-related-materials, .news-public-people, .related-posts, '
+            '.news-related-materials, .news-public-people, .related-posts, .zox-post-ad-wrap, '
             '[class*="relatedArticle"], [class*="related-"], .td-a-rec, .sharedaddy'
         ):
             tag.decompose()
@@ -283,7 +284,7 @@ def fetch_article_body(
             log.info('Fetched %s chars (publisher body) from %s', len(text), url)
             return text, None
 
-        if host in {'bolec.info', 'zinfo.pl', 'walbrzyszek.com'}:
+        if host in {'bolec.info', 'zinfo.pl', 'walbrzyszek.com', 'mojaswidnica.pl'}:
             # The generic <article> container also contains forums and other reports.
             return "", "insufficient text in publisher article body"
         text = _article_body_from_jsonld(page_html)
